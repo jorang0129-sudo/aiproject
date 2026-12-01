@@ -5,7 +5,7 @@ from openai import OpenAI
 import json
 
 # ==================================================
-# 1. 페이지 기본 설정
+# 1. 페이지 설정
 # ==================================================
 
 st.set_page_config(
@@ -15,12 +15,11 @@ st.set_page_config(
 )
 
 # ==================================================
-# 2. 디자인 CSS
+# 2. 디자인
 # ==================================================
 
 st.markdown("""
 <style>
-
 .stApp {
     background: #ffffff;
 }
@@ -81,26 +80,17 @@ p, label {
     color: #334155;
 }
 
-.header-box {
-    background: #f7f9fc;
-    border: 1px solid #e8edf3;
-    border-radius: 16px;
-    padding: 25px;
-    margin-bottom: 25px;
-}
-
 .word-count {
     color: #334e68;
     font-size: 16px;
     font-weight: bold;
 }
-
 </style>
 """, unsafe_allow_html=True)
 
 
 # ==================================================
-# 3. 핵심 단어 20개 및 뜻
+# 3. 핵심 단어 20개
 # ==================================================
 
 WORD_GROUPS = {
@@ -156,16 +146,20 @@ def generate_reflection(
     regenerate=False
 ):
 
-    api_key = st.secrets.get("gpt_api", "")
+    # Streamlit Secrets에서 API 키 불러오기
+    try:
+        api_key = st.secrets["gpt_api"]
+    except Exception:
+        raise ValueError(
+            "Streamlit Secrets에 gpt_api가 등록되어 있는지 확인해주세요."
+        )
 
     if not api_key:
-        raise ValueError(
-            "Streamlit Secrets에 gpt_api API 키가 등록되어 있는지 확인해주세요."
-        )
+        raise ValueError("GPT API 키가 비어 있습니다.")
 
     client = OpenAI(api_key=api_key)
 
-    # 선택 단어와 뜻 전달
+    # 선택 단어와 뜻 정리
     word_info = []
 
     for word in selected_words:
@@ -177,10 +171,9 @@ def generate_reflection(
 
     word_text = "\n".join(word_info)
 
-    # 사용자 소감
-    thought_text = simple_thought.strip()
-
-    if not thought_text:
+    if simple_thought.strip():
+        thought_text = simple_thought.strip()
+    else:
         thought_text = "사용자가 별도의 소감을 입력하지 않았습니다."
 
     # GPT 작성 지침
@@ -199,11 +192,13 @@ def generate_reflection(
 8. 단어의 뜻과 문맥이 서로 어울리도록 작성해.
 9. 교육과 관련 없는 내용을 임의로 만들어내지 마.
 10. 서론, 본론, 마무리가 자연스럽게 이어지도록 작성해.
-11. 소감문 본문만 출력해. 제목, 설명, 인사말, 따옴표는 작성하지 마.
-12. 띄어쓰기와 맞춤법을 정확하게 지켜.
-13. 반드시 요청된 글자 수에 최대한 정확하게 맞춰 작성해.
+11. 소감문 본문만 출력해.
+12. 제목, 설명, 인사말, 따옴표는 작성하지 마.
+13. 띄어쓰기와 맞춤법을 정확하게 지켜.
+14. 요청된 글자 수에 최대한 정확하게 맞춰 작성해.
 
-글자 수는 공백과 문장부호를 포함한 파이썬 len() 기준이야.
+글자 수는 파이썬 len() 기준이야.
+공백, 띄어쓰기, 문장부호를 모두 포함해.
 """
 
     user_input = f"""
@@ -214,7 +209,7 @@ def generate_reflection(
 정확히 {target_length}자
 
 [글자 수 계산 기준]
-공백, 띄어쓰기, 문장부호 포함
+공백과 문장부호 포함
 
 [반드시 포함할 핵심 단어]
 {word_text}
@@ -222,8 +217,7 @@ def generate_reflection(
 [학생이 입력한 간단한 소감]
 {thought_text}
 
-[추가 요청]
-선택된 핵심 단어를 모두 자연스럽게 포함해서
+선택된 모든 핵심 단어를 자연스럽게 포함해서
 학생다운 소감문을 작성해줘.
 
 목표 글자 수는 {target_length}자야.
@@ -231,35 +225,28 @@ def generate_reflection(
 
     if regenerate:
         user_input += """
-이번에는 이전과는 다른 문장 구성과 표현을 사용해
+이전 소감문과 다른 문장 구성과 표현을 사용해서
 새로운 소감문을 작성해줘.
 """
 
     max_tokens = min(
-        8000,
-        max(800, target_length * 2)
+        10000,
+        max(1200, target_length * 3)
     )
 
-    # 첫 번째 생성
-    response = client.responses.create(
-        model="gpt-5.5",
-        instructions=instructions,
-        input=user_input,
-        max_output_tokens=max_tokens
-    )
+    result = ""
 
-    result = response.output_text.strip()
+    # 글자 수를 맞추기 위해 최대 3회 시도
+    for attempt in range(3):
 
-    # 줄바꿈 형식 정리
-    result = result.replace("\r\n", "\n")
+        if attempt == 0:
+            current_input = user_input
 
-    # 글자 수 확인 후 한 번 더 조정
-    if len(result) != target_length:
-
-        correction_input = f"""
+        else:
+            current_input = f"""
 다음 소감문을 수정해줘.
 
-[현재 소감문]
+[기존 소감문]
 {result}
 
 [목표 글자 수]
@@ -268,24 +255,31 @@ def generate_reflection(
 [현재 글자 수]
 {len(result)}자
 
-공백과 문장부호도 모두 글자 수에 포함해.
+[반드시 포함할 단어]
+{", ".join(selected_words)}
 
-기존 소감문의 자연스러운 문체와 의미를 유지하고,
-선택된 핵심 단어도 모두 유지하면서
-목표 글자 수인 {target_length}자에 맞춰 수정해줘.
+공백과 문장부호를 포함해서 정확히
+{target_length}자가 되도록 수정해줘.
+
+기존 글의 자연스러운 학생다운 문체와 의미를 유지해줘.
+선택한 핵심 단어도 모두 유지해줘.
 
 소감문 본문만 출력해.
 """
 
-        correction = client.responses.create(
+        response = client.responses.create(
             model="gpt-5.5",
             instructions=instructions,
-            input=correction_input,
+            input=current_input,
             max_output_tokens=max_tokens
         )
 
-        result = correction.output_text.strip()
+        result = response.output_text.strip()
         result = result.replace("\r\n", "\n")
+
+        # 목표 글자 수와 일치하면 종료
+        if len(result) == target_length:
+            break
 
     return result
 
@@ -295,7 +289,13 @@ def generate_reflection(
 # ==================================================
 
 st.markdown("""
-<div class="header-box">
+<div style="
+    background:#f7f9fc;
+    border:1px solid #e8edf3;
+    border-radius:16px;
+    padding:28px;
+    margin-bottom:25px;
+">
     <h1>✍️ AI 소감문 작성 도우미</h1>
     <p>
         교육에서 배운 점과 느낀 점을 바탕으로
@@ -313,7 +313,7 @@ st.subheader("📚 1. 어떤 교육을 받았나요?")
 
 education = st.text_input(
     "교육 종류를 입력해주세요.",
-    placeholder="예: 인공지능 윤리 교육, 정보보안 교육, 진로 교육 등"
+    placeholder="예: 인공지능 윤리 교육, 정보보안 교육, 진로 교육"
 )
 
 
@@ -332,7 +332,7 @@ target_length = st.number_input(
 )
 
 st.caption(
-    "※ 글자 수는 띄어쓰기와 문장부호를 포함해서 계산합니다."
+    "※ 띄어쓰기와 문장부호도 글자 수에 포함됩니다."
 )
 
 
@@ -348,7 +348,7 @@ st.write(
     "아래 20개 단어 중 최소 5개, 최대 15개를 선택해주세요."
 )
 
-# 4개 영역으로 나누어 한 화면에 표시
+# 네 개의 열에 단어 표시
 columns = st.columns(4)
 
 for column, (group_name, words) in zip(
@@ -368,7 +368,7 @@ for column, (group_name, words) in zip(
                 help=meaning
             )
 
-# 선택된 단어 확인
+# 선택 단어 확인
 selected_words = [
     word
     for word in ALL_WORDS
@@ -399,7 +399,7 @@ else:
 
 
 # ==================================================
-# 9. 간단한 소감 입력 (선택 사항)
+# 9. 간단한 소감 입력
 # ==================================================
 
 st.divider()
@@ -416,12 +416,12 @@ simple_thought = st.text_area(
 )
 
 st.caption(
-    "※ 입력하지 않아도 AI가 교육 종류와 선택 단어를 활용해 작성합니다."
+    "※ 입력하지 않아도 소감문을 작성할 수 있습니다."
 )
 
 
 # ==================================================
-# 10. 소감문 생성 버튼
+# 10. 생성 버튼
 # ==================================================
 
 st.divider()
@@ -464,7 +464,7 @@ if generate_clicked or regenerate_clicked:
     try:
 
         with st.spinner(
-            "AI가 선택한 단어를 활용해 소감문을 작성하고 있어요... ✍️"
+            "AI가 소감문을 작성하고 있어요... ✍️"
         ):
 
             result = generate_reflection(
@@ -477,7 +477,7 @@ if generate_clicked or regenerate_clicked:
 
             st.session_state.generated_reflection = result
 
-            # 수정용 입력창에 새 결과 반영
+            # 결과 입력창 초기화
             st.session_state.edited_reflection = result
 
     except Exception as e:
@@ -498,17 +498,16 @@ if st.session_state.get("generated_reflection"):
     st.subheader("🎉 5. 완성된 소감문")
 
     st.info(
-        "완성된 소감문을 직접 수정할 수 있습니다. "
-        "수정한 내용은 아래 글자 수에 바로 반영됩니다."
+        "아래 입력창에서 소감문을 자유롭게 수정할 수 있습니다."
     )
 
     edited_text = st.text_area(
-        "소감문 (자유롭게 수정 가능)",
+        "소감문 (직접 수정 가능)",
         key="edited_reflection",
         height=350
     )
 
-    # 실시간 글자 수 계산
+    # 실시간 글자 수
     actual_length = len(edited_text)
 
     st.markdown(
@@ -525,25 +524,28 @@ if st.session_state.get("generated_reflection"):
     )
 
     if actual_length == int(target_length):
+
         st.success("목표 글자 수와 정확히 일치합니다! 🎉")
 
     elif actual_length < int(target_length):
+
         st.caption(
             f"목표보다 {int(target_length) - actual_length}자 적습니다."
         )
 
     else:
+
         st.caption(
             f"목표보다 {actual_length - int(target_length)}자 많습니다."
         )
 
+
     # ==================================================
-    # 13. 복사 버튼
+    # 13. 소감문 복사
     # ==================================================
 
     st.markdown("### 📋 소감문 복사하기")
 
-    # 수정된 소감문을 안전하게 JavaScript 문자열로 전달
     safe_text = json.dumps(
         edited_text,
         ensure_ascii=False
@@ -630,19 +632,19 @@ if st.session_state.get("generated_reflection"):
         "※ 복사 버튼은 현재 수정된 소감문을 복사합니다."
     )
 
-    st.divider()
 
-    st.markdown(
-        """
-        <div style="
-            text-align:center;
-            color:#94a3b8;
-            padding:20px;
-        ">
-            AI와 함께 만드는 나만의 소감문 ✨
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+# ==================================================
+# 14. 하단 문구
+# ==================================================
 
-</>
+st.divider()
+
+st.markdown("""
+<div style="
+    text-align:center;
+    color:#94a3b8;
+    padding:20px;
+">
+    AI와 함께 만드는 나만의 소감문 ✨
+</div>
+""", unsafe_allow_html=True)
