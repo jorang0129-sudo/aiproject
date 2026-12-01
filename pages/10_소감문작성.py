@@ -1,7 +1,6 @@
 
 import streamlit as st
 import streamlit.components.v1 as components
-from openai import OpenAI
 import json
 
 # ==================================================
@@ -15,11 +14,26 @@ st.set_page_config(
 )
 
 # ==================================================
-# 2. 디자인
+# 2. OpenAI 라이브러리 확인
+# ==================================================
+
+try:
+    from openai import OpenAI
+except ImportError:
+    st.error(
+        "OpenAI 라이브러리가 설치되지 않았습니다. "
+        "프로젝트 최상위 폴더의 requirements.txt를 확인해주세요."
+    )
+    st.stop()
+
+
+# ==================================================
+# 3. 디자인
 # ==================================================
 
 st.markdown("""
 <style>
+
 .stApp {
     background: #ffffff;
 }
@@ -67,17 +81,12 @@ p, label {
     background-color: #486581;
 }
 
-[data-testid="stCheckbox"] {
-    padding: 3px 0;
-}
-
 .info-box {
     background: #f5f8fc;
     border: 1px solid #e2e8f0;
     border-radius: 12px;
     padding: 18px;
     margin: 12px 0;
-    color: #334155;
 }
 
 .word-count {
@@ -85,12 +94,13 @@ p, label {
     font-size: 16px;
     font-weight: bold;
 }
+
 </style>
 """, unsafe_allow_html=True)
 
 
 # ==================================================
-# 3. 핵심 단어 20개
+# 4. 핵심 단어 20개
 # ==================================================
 
 WORD_GROUPS = {
@@ -135,7 +145,7 @@ ALL_WORDS = [
 
 
 # ==================================================
-# 4. GPT 소감문 생성 함수
+# 5. GPT 소감문 생성 함수
 # ==================================================
 
 def generate_reflection(
@@ -146,20 +156,19 @@ def generate_reflection(
     regenerate=False
 ):
 
-    # Streamlit Secrets에서 API 키 불러오기
     try:
         api_key = st.secrets["gpt_api"]
+
+        if not api_key:
+            raise ValueError("GPT API 키가 비어 있습니다.")
+
     except Exception:
         raise ValueError(
             "Streamlit Secrets에 gpt_api가 등록되어 있는지 확인해주세요."
         )
 
-    if not api_key:
-        raise ValueError("GPT API 키가 비어 있습니다.")
-
     client = OpenAI(api_key=api_key)
 
-    # 선택 단어와 뜻 정리
     word_info = []
 
     for word in selected_words:
@@ -174,31 +183,30 @@ def generate_reflection(
     if simple_thought.strip():
         thought_text = simple_thought.strip()
     else:
-        thought_text = "사용자가 별도의 소감을 입력하지 않았습니다."
+        thought_text = "별도의 소감 입력 없음"
 
-    # GPT 작성 지침
     instructions = """
 너는 학생들의 교육 소감문 작성을 도와주는 글쓰기 전문가야.
 
-다음 규칙을 반드시 지켜서 소감문을 작성해.
+다음 규칙을 반드시 지켜.
 
 1. 자연스럽고 학생다운 문체를 사용해.
-2. 지나치게 어려운 표현이나 인위적인 문장은 피해야 해.
-3. 학생이 직접 교육에 참여하고 느낀 것처럼 자연스럽게 작성해.
-4. 교육의 내용과 목적에 맞는 소감문을 작성해.
-5. 사용자가 입력한 간단한 소감이 있다면 적극적으로 반영해.
+2. 어려운 표현을 지나치게 사용하지 마.
+3. 학생이 직접 교육에 참여하고 느낀 것처럼 작성해.
+4. 교육의 종류와 목적에 맞게 작성해.
+5. 사용자가 입력한 간단한 소감을 적극적으로 반영해.
 6. 선택된 핵심 단어를 하나도 빠뜨리지 말고 모두 포함해.
-7. 핵심 단어를 단순히 나열하지 말고 문장 속에 자연스럽게 활용해.
-8. 단어의 뜻과 문맥이 서로 어울리도록 작성해.
-9. 교육과 관련 없는 내용을 임의로 만들어내지 마.
-10. 서론, 본론, 마무리가 자연스럽게 이어지도록 작성해.
+7. 단어를 억지로 나열하지 말고 자연스럽게 활용해.
+8. 단어의 뜻을 정확하게 이해하고 사용해.
+9. 교육과 관련 없는 사실을 임의로 만들지 마.
+10. 서론, 본론, 마무리가 자연스럽게 이어지도록 해.
 11. 소감문 본문만 출력해.
-12. 제목, 설명, 인사말, 따옴표는 작성하지 마.
-13. 띄어쓰기와 맞춤법을 정확하게 지켜.
-14. 요청된 글자 수에 최대한 정확하게 맞춰 작성해.
+12. 제목이나 설명은 출력하지 마.
+13. 맞춤법과 띄어쓰기를 지켜.
+14. 목표 글자 수에 최대한 정확하게 맞춰.
 
 글자 수는 파이썬 len() 기준이야.
-공백, 띄어쓰기, 문장부호를 모두 포함해.
+공백과 문장부호도 글자 수에 포함해.
 """
 
     user_input = f"""
@@ -206,26 +214,23 @@ def generate_reflection(
 {education}
 
 [목표 글자 수]
-정확히 {target_length}자
-
-[글자 수 계산 기준]
-공백과 문장부호 포함
+{target_length}자
 
 [반드시 포함할 핵심 단어]
 {word_text}
 
-[학생이 입력한 간단한 소감]
+[간단한 소감]
 {thought_text}
 
-선택된 모든 핵심 단어를 자연스럽게 포함해서
+선택한 단어를 모두 자연스럽게 포함하여
 학생다운 소감문을 작성해줘.
 
-목표 글자 수는 {target_length}자야.
+공백 포함 {target_length}자에 최대한 맞춰줘.
 """
 
     if regenerate:
         user_input += """
-이전 소감문과 다른 문장 구성과 표현을 사용해서
+이전 소감문과 다른 문장 구성과 표현을 사용해
 새로운 소감문을 작성해줘.
 """
 
@@ -236,35 +241,28 @@ def generate_reflection(
 
     result = ""
 
-    # 글자 수를 맞추기 위해 최대 3회 시도
+    # 최대 3번 글자 수 조정
     for attempt in range(3):
 
         if attempt == 0:
             current_input = user_input
-
         else:
             current_input = f"""
 다음 소감문을 수정해줘.
 
-[기존 소감문]
+기존 소감문:
 {result}
 
-[목표 글자 수]
-정확히 {target_length}자
+목표 글자 수: {target_length}자
+현재 글자 수: {len(result)}자
 
-[현재 글자 수]
-{len(result)}자
+공백과 문장부호를 포함해서
+목표 글자 수에 최대한 정확하게 맞춰줘.
 
-[반드시 포함할 단어]
+다음 단어를 모두 유지해줘.
 {", ".join(selected_words)}
 
-공백과 문장부호를 포함해서 정확히
-{target_length}자가 되도록 수정해줘.
-
-기존 글의 자연스러운 학생다운 문체와 의미를 유지해줘.
-선택한 핵심 단어도 모두 유지해줘.
-
-소감문 본문만 출력해.
+소감문 본문만 출력해줘.
 """
 
         response = client.responses.create(
@@ -277,7 +275,6 @@ def generate_reflection(
         result = response.output_text.strip()
         result = result.replace("\r\n", "\n")
 
-        # 목표 글자 수와 일치하면 종료
         if len(result) == target_length:
             break
 
@@ -285,7 +282,7 @@ def generate_reflection(
 
 
 # ==================================================
-# 5. 제목
+# 6. 제목
 # ==================================================
 
 st.markdown("""
@@ -306,7 +303,7 @@ st.markdown("""
 
 
 # ==================================================
-# 6. 교육 종류 입력
+# 7. 교육 종류
 # ==================================================
 
 st.subheader("📚 1. 어떤 교육을 받았나요?")
@@ -318,7 +315,7 @@ education = st.text_input(
 
 
 # ==================================================
-# 7. 글자 수 입력
+# 8. 글자 수
 # ==================================================
 
 st.subheader("📝 2. 원하는 글자 수")
@@ -337,7 +334,7 @@ st.caption(
 
 
 # ==================================================
-# 8. 핵심 단어 선택
+# 9. 핵심 단어 선택
 # ==================================================
 
 st.divider()
@@ -345,10 +342,9 @@ st.divider()
 st.subheader("🔑 3. 소감문에 포함할 핵심 단어")
 
 st.write(
-    "아래 20개 단어 중 최소 5개, 최대 15개를 선택해주세요."
+    "20개 단어 중 최소 5개, 최대 15개를 선택해주세요."
 )
 
-# 네 개의 열에 단어 표시
 columns = st.columns(4)
 
 for column, (group_name, words) in zip(
@@ -368,7 +364,6 @@ for column, (group_name, words) in zip(
                 help=meaning
             )
 
-# 선택 단어 확인
 selected_words = [
     word
     for word in ALL_WORDS
@@ -399,7 +394,7 @@ else:
 
 
 # ==================================================
-# 9. 간단한 소감 입력
+# 10. 간단한 소감
 # ==================================================
 
 st.divider()
@@ -407,11 +402,8 @@ st.divider()
 st.subheader("💭 4. 간단한 소감 입력 (선택 사항)")
 
 simple_thought = st.text_area(
-    "교육을 받고 느낀 점이나 기억에 남는 내용을 자유롭게 적어주세요.",
-    placeholder=(
-        "예: 평소에 잘 몰랐던 내용을 새롭게 알게 되었고, "
-        "앞으로 배운 내용을 생활 속에서 실천하고 싶다."
-    ),
+    "교육을 받고 느낀 점이나 기억에 남는 내용을 적어주세요.",
+    placeholder="예: 평소에 몰랐던 내용을 새롭게 알게 되었고, 앞으로 배운 내용을 생활 속에서 실천하고 싶다.",
     height=120
 )
 
@@ -421,7 +413,7 @@ st.caption(
 
 
 # ==================================================
-# 10. 생성 버튼
+# 11. 생성 버튼
 # ==================================================
 
 st.divider()
@@ -456,7 +448,7 @@ with col2:
 
 
 # ==================================================
-# 11. GPT API 실행
+# 12. GPT 실행
 # ==================================================
 
 if generate_clicked or regenerate_clicked:
@@ -476,8 +468,6 @@ if generate_clicked or regenerate_clicked:
             )
 
             st.session_state.generated_reflection = result
-
-            # 결과 입력창 초기화
             st.session_state.edited_reflection = result
 
     except Exception as e:
@@ -488,7 +478,7 @@ if generate_clicked or regenerate_clicked:
 
 
 # ==================================================
-# 12. 결과 출력 및 직접 수정
+# 13. 결과 및 수정
 # ==================================================
 
 if st.session_state.get("generated_reflection"):
@@ -498,7 +488,7 @@ if st.session_state.get("generated_reflection"):
     st.subheader("🎉 5. 완성된 소감문")
 
     st.info(
-        "아래 입력창에서 소감문을 자유롭게 수정할 수 있습니다."
+        "아래 입력창에서 소감문을 직접 수정할 수 있습니다."
     )
 
     edited_text = st.text_area(
@@ -507,7 +497,6 @@ if st.session_state.get("generated_reflection"):
         height=350
     )
 
-    # 실시간 글자 수
     actual_length = len(edited_text)
 
     st.markdown(
@@ -524,24 +513,21 @@ if st.session_state.get("generated_reflection"):
     )
 
     if actual_length == int(target_length):
-
         st.success("목표 글자 수와 정확히 일치합니다! 🎉")
 
     elif actual_length < int(target_length):
-
         st.caption(
             f"목표보다 {int(target_length) - actual_length}자 적습니다."
         )
 
     else:
-
         st.caption(
             f"목표보다 {actual_length - int(target_length)}자 많습니다."
         )
 
 
     # ==================================================
-    # 13. 소감문 복사
+    # 14. 복사 버튼
     # ==================================================
 
     st.markdown("### 📋 소감문 복사하기")
@@ -553,27 +539,27 @@ if st.session_state.get("generated_reflection"):
 
     copy_html = f"""
     <div style="
-        font-family: Arial, sans-serif;
-        display: flex;
-        align-items: center;
-        gap: 12px;
+        font-family:Arial,sans-serif;
+        display:flex;
+        align-items:center;
+        gap:12px;
     ">
 
         <button onclick="copyText()" style="
-            background-color: #334e68;
-            color: white;
-            border: none;
-            border-radius: 9px;
-            padding: 12px 22px;
-            font-size: 15px;
-            font-weight: bold;
-            cursor: pointer;
+            background-color:#334e68;
+            color:white;
+            border:none;
+            border-radius:9px;
+            padding:12px 22px;
+            font-size:15px;
+            font-weight:bold;
+            cursor:pointer;
         ">
             📋 소감문 복사하기
         </button>
 
         <span id="copy-status"
-        style="color: #334e68; font-size: 13px;">
+        style="color:#334e68;font-size:13px;">
         </span>
 
     </div>
@@ -628,13 +614,9 @@ if st.session_state.get("generated_reflection"):
         height=65
     )
 
-    st.caption(
-        "※ 복사 버튼은 현재 수정된 소감문을 복사합니다."
-    )
-
 
 # ==================================================
-# 14. 하단 문구
+# 15. 하단 문구
 # ==================================================
 
 st.divider()
